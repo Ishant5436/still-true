@@ -1,10 +1,40 @@
-import React, { useState } from 'react';
-import ForgeReconciler, { Box, Button, ButtonGroup, Heading, Inline, Lozenge, SectionMessage, Spinner, Stack, Text, TextArea, User } from '@forge/react';
+import React, { useEffect, useState } from 'react';
+import ForgeReconciler, { Box, Button, ButtonGroup, Heading, Inline, Lozenge, SectionMessage, Spinner, Stack, Strong, Text, TextArea, User } from '@forge/react';
+import { rovo } from '@forge/bridge';
 import { FORMER_USER } from '../core/people.js';
-import { call, Failure, StatusLozenge, useLoad } from './common.jsx';
+import { call, Failure, labelOf, StatusLozenge, useLoad } from './common.jsx';
+
+const AGENT = { type: 'forge', agentKey: 'still-true-agent', agentName: 'Still True Rule Breaker' };
+
+/** Shown only where Rovo is active. The agent argues against the change; it cannot answer a rule. */
+const AskAgent = ({ issueKey }) => {
+  const [enabled, setEnabled] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    rovo.isEnabled().then(setEnabled, () => setEnabled(false));
+  }, []);
+  if (!enabled) return null;
+  const ask = () =>
+    rovo.open({ ...AGENT, prompt: `How could ${issueKey} break the rules that are still open?` }).catch((failure) => setError(failure.message));
+  return (
+    <>
+      <Button onClick={ask}>Ask how this could break a rule</Button>
+      {error && <Failure title="The agent could not be opened" message={error} />}
+    </>
+  );
+};
+
+const TITLES = { summary: 'Summary', description: 'Description', labels: 'Labels' };
+
+const Edit = ({ part, before, after }) => (
+  <Box>
+    <Text><Strong>{TITLES[part]} before:</Strong> {before || '(empty)'}</Text>
+    <Text><Strong>{TITLES[part]} now:</Strong> {after || '(empty)'}</Text>
+  </Box>
+);
 
 const RuleCard = ({ result, onDone }) => {
-  const { rule, status, reasons, answer, changed, current, blocking } = result;
+  const { rule, status, reasons, answer, changed, edits = [], current, blocking } = result;
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -35,14 +65,15 @@ const RuleCard = ({ result, onDone }) => {
         <Text>{rule.statement}</Text>
         <Text>
           {reasons.length ? `Why it is here: ${reasons.join(', ')}.` : 'No longer matches this issue. Confirm that this is right.'}
-          {rule.owner ? ` Owner: ${rule.owner}.` : ''}
+          {rule.owner && rule.owner !== 'Unassigned' ? ` Owner: ${rule.owner}.` : ''}
         </Text>
         {status === 'voided' && <Text>Answer again. Changed since the last answer: {changed.join(', ')}.</Text>}
+        {edits.map((edit) => <Edit key={edit.part} {...edit} />)}
         {answer && (
           <Inline space="space.050" alignBlock="center" shouldWrap>
             {answer.accountId === FORMER_USER ? <Text>Former user</Text> : <User accountId={answer.accountId} />}
             <Text>
-              answered "{answer.verdict.replace('_', ' ')}" on {answer.at.slice(0, 10)}: {answer.reason}
+              answered "{labelOf(answer.verdict)}" on {answer.at.slice(0, 10)}: {answer.reason}
             </Text>
           </Inline>
         )}
@@ -71,7 +102,7 @@ const Panel = () => {
   if (loading) return <Spinner />;
   if (error) return <Failure title="Rules could not be checked" message={`${error} Treat this issue as not cleared.`} />;
 
-  const { results, ruleCount } = data;
+  const { issueKey, results, ruleCount } = data;
   const open = results.filter((r) => r.blocking).length;
   return (
     <Stack space="space.200">
@@ -83,15 +114,16 @@ const Panel = () => {
       {ruleCount > 0 && !results.length && <Text>None of the {ruleCount} rules is put at risk by this issue.</Text>}
       {results.length > 0 && (
         <SectionMessage appearance={open ? 'warning' : 'success'}>
-          <Text>{open ? `${open} of ${results.length} rule checks still open.` : `All ${results.length} rule checks are answered.`}</Text>
+          <Text>{open ? `${open} of ${results.length} rule checks still open.` : 'Every rule check is answered.'}</Text>
         </SectionMessage>
       )}
       {results.map((result) => (
         <RuleCard key={result.rule.id} result={result} onDone={reload} />
       ))}
-      <Box>
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        {open > 0 && <AskAgent issueKey={issueKey} />}
         <Button appearance="subtle" onClick={reload}>Check again</Button>
-      </Box>
+      </Inline>
     </Stack>
   );
 };

@@ -5,11 +5,11 @@ import { Failure, StatusLozenge, useLoad } from './common.jsx';
 const ALL = { label: 'All issues in this space', value: '' };
 
 const verdictOf = ({ open, rows, checked, truncated, hidden }) => {
-  if (open) return ['warning', `Not ready: ${open} rule checks are open`];
+  if (open) return ['warning', `Not ready: ${open} rule ${open === 1 ? 'check is' : 'checks are'} open`];
   if (truncated) return ['warning', 'Incomplete: too many issues to check them all'];
   if (hidden) return ['warning', 'Incomplete: not every issue could be checked'];
   if (!rows.length) return ['information', `No rule applies to the ${checked} issues checked`];
-  return ['success', `Ready: all ${rows.length} rule checks are answered`];
+  return ['success', `Ready: every rule check is answered (${rows.length})`];
 };
 
 const Report = ({ versionId }) => {

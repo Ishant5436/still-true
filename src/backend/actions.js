@@ -1,6 +1,6 @@
 // Read-only on purpose. An agent may report a rule, but only a person signs it off.
 import { getIssue } from './jira.js';
-import { evaluate } from './service.js';
+import { evaluate, withEdits } from './service.js';
 import { getProject } from './store.js';
 
 export const getRulesForIssue = async (payload, context) => {
@@ -8,12 +8,13 @@ export const getRulesForIssue = async (payload, context) => {
   const key = String(payload?.issueKey ?? context?.jira?.issueKey ?? '').trim().toUpperCase();
   if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) return { error: 'Pass issueKey, for example PAY-12.' };
   const issue = await getIssue(key);
-  const [{ results }] = await evaluate([issue], await getProject(issue.projectId));
+  const [evaluated] = await evaluate([issue], await getProject(issue.projectId));
+  const results = await withEdits(issue, evaluated.results);
   return {
     issueKey: key,
     summary: issue.summary,
     description: issue.description.slice(0, 2000),
-    rules: results.map(({ rule, status, reasons, answer, changed, blocking }) => ({
+    rules: results.map(({ rule, status, reasons, answer, changed, edits, blocking }) => ({
       title: rule.title,
       statement: rule.statement,
       severity: rule.severity,
@@ -22,7 +23,7 @@ export const getRulesForIssue = async (payload, context) => {
       needsAnswer: blocking,
       whyMatched: reasons,
       // Never send a voided verdict: an agent that sees "holds" reports the rule as safe.
-      ...(status === 'voided' ? { changedSinceAnswer: changed } : { lastAnswer: answer && { verdict: answer.verdict, reason: answer.reason } }),
+      ...(status === 'voided' ? { changedSinceAnswer: changed, edits } : { lastAnswer: answer && { verdict: answer.verdict, reason: answer.reason } }),
     })),
     signOff: 'Only a person can sign these off, in the Still True panel on the issue.',
   };

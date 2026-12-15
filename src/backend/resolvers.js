@@ -7,7 +7,7 @@ import { SAMPLE_ISSUES, toAdf } from '../core/sample.js';
 import { TEMPLATES } from '../core/templates.js';
 import { toCsv } from '../core/text.js';
 import * as jira from './jira.js';
-import { evaluate, evaluateAndRemember } from './service.js';
+import { evaluate, evaluateAndRemember, withEdits } from './service.js';
 import * as store from './store.js';
 
 // The library is CommonJS: the bundler hands over the class, plain Node wraps it in .default.
@@ -53,7 +53,7 @@ define('panel.load', async (request) => {
   const issue = await jira.getIssue(request.context.extension.issue.id);
   const project = await store.getProject(issue.projectId);
   const [{ results }] = await evaluateAndRemember([issue], project);
-  return { results, ruleCount: project.rules.length };
+  return { issueKey: issue.key, results: await withEdits(issue, results), ruleCount: project.rules.length };
 });
 
 define('panel.answer', async (request) => {

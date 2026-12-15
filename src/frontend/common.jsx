@@ -34,6 +34,8 @@ const STATUS = {
   not_relevant: ['Not relevant', 'default'],
 };
 
+export const labelOf = (status) => STATUS[status][0];
+
 export const StatusLozenge = ({ status }) => (
   <Lozenge appearance={STATUS[status][1]}>{STATUS[status][0]}</Lozenge>
 );

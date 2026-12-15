@@ -20,6 +20,11 @@ who checked each rule on an issue. This page says what the app stores and what h
 When someone runs the release check, the app also asks Jira whether the release has issues that
 person cannot see. It shows only that some may be hidden, and stores nothing about them.
 
+When an answer is voided, the app asks Jira for the issue's change history, so that it can show
+what the text was before and what it is now. It stores none of that text. If an administrator adds
+the workflow check, the app also reads the issue each time someone moves it through that step, and
+the message it shows names only your rules.
+
 The app does not store email addresses, profile pictures or the text of your issues. Jira looks
 up people's names when a page is shown.
 
@@ -30,8 +35,8 @@ Reasons, rule text and rule owners are free text. Please do not put personal det
 All of it is kept in the app storage that Atlassian provides for your site. The app has no server
 of its own and does not send your data to any other company.
 
-If someone uses the Rovo agent, the issue's summary and description, its rules, and the reasons
-given in current answers are passed to Atlassian's Rovo. If your administrator connects an outside
+If someone uses the Rovo agent, the issue's summary and description, the parts of them that changed
+since a voided answer, its rules, and the reasons given in current answers are passed to Atlassian's Rovo. If your administrator connects an outside
 AI tool to the app's MCP tool, the same information goes to that tool when it asks about an issue.
 
 ## What the developer can see

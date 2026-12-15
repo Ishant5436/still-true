@@ -1,5 +1,7 @@
+import { editsSince } from '../core/changes.js';
 import { evaluateIssue } from '../core/evaluate.js';
 import { ruleApplies } from '../core/matcher.js';
+import { listEdits } from './jira.js';
 import { getChecks, saveShown } from './store.js';
 
 /** Evaluate issues of one project without storing anything. */
@@ -20,4 +22,15 @@ export const evaluateAndRemember = async (issues, project) => {
     ),
   );
   return evaluated;
+};
+
+/** Adds to each voided answer what the issue said before and says now. */
+export const withEdits = async (issue, results) => {
+  if (!results.some((r) => r.status === 'voided')) return results;
+  // Only a help for the reader. The answer is void with or without it.
+  const edits = await listEdits(issue.id).catch((error) => {
+    console.error('issue history', error.message);
+    return [];
+  });
+  return results.map((r) => (r.status === 'voided' ? { ...r, edits: editsSince(edits, Date.parse(r.answer.at), r.changed) } : r));
 };

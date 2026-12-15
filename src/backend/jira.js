@@ -1,6 +1,6 @@
 // Every Jira REST call lives here. Calls run as the current user, so nobody sees or
-// changes anything through the app that Jira would refuse them. The one exception is
-// hasHiddenIssues, which runs as the app and returns only yes or no.
+// changes anything through the app that Jira would refuse them. Two things run as the app:
+// hasHiddenIssues, which returns only yes or no, and the workflow check, which names only rules.
 import api, { route } from '@forge/api';
 import { adfToText } from '../core/text.js';
 
@@ -32,7 +32,43 @@ const toIssue = ({ id, key, fields }) => ({
   assigneeId: fields.assignee?.accountId ?? null,
 });
 
-export const getIssue = async (idOrKey) => toIssue(await call(route`/rest/api/3/issue/${idOrKey}?fields=${FIELDS.join(',')}`));
+const EDITABLE = ['summary', 'description', 'components', 'labels'];
+
+// Jira may list a field that was on the screen but not changed, so equal text keeps the saved value.
+const withModified = (fields, modified) => {
+  const changed = EDITABLE.filter((name) => name in modified)
+    .filter((name) => name !== 'description' || adfToText(modified.description).trim() !== adfToText(fields.description).trim());
+  return { ...fields, ...Object.fromEntries(changed.map((name) => [name, modified[name]])) };
+};
+
+/** modifiedFields: edits that Jira is about to save together with a transition. */
+export const getIssue = async (idOrKey, { as, modifiedFields } = {}) => {
+  const issue = await call(route`/rest/api/3/issue/${idOrKey}?fields=${FIELDS.join(',')}`, { as });
+  return toIssue({ ...issue, fields: withModified(issue.fields, modifiedFields ?? {}) });
+};
+
+// Components are missing on purpose: Jira logs them one by one, so there is no before and after.
+const TEXT_PARTS = ['summary', 'description', 'labels'];
+
+// Every object has a built-in toString, so a missing one must not be read as text.
+const textOf = (item, name) => (typeof item[name] === 'string' ? item[name] : '');
+
+/** Every text edit in the issue's history. */
+export const listEdits = async (issueId) => {
+  const edits = [];
+  let startAt = 0;
+  let page;
+  do {
+    page = await call(route`/rest/api/3/issue/${issueId}/changelog?startAt=${startAt}&maxResults=100`);
+    for (const { created, items } of page.values) {
+      for (const item of items.filter(({ fieldId }) => TEXT_PARTS.includes(fieldId))) {
+        edits.push({ at: Date.parse(created), part: item.fieldId, from: textOf(item, 'fromString'), to: textOf(item, 'toString') });
+      }
+    }
+    startAt += page.values.length;
+  } while (!page.isLast && page.values.length);
+  return edits;
+};
 
 export const hasPermission = async (permission, { projectId, issueId }) => {
   const path = issueId

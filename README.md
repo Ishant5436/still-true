@@ -3,14 +3,19 @@
 # Still True
 
 Jira app for teams that move money. A team records the rules that must never break.
-Before an issue that touches one is finished, a person has to show the rule still holds.
+Before an issue that touches one is finished, a person has to show the rule still holds. Add the
+workflow check, and Jira itself refuses to close the issue until they have.
 
 ## What it does
 
-- **Issue panel:** the rules this issue puts at risk, why each one matched, and the answers.
+- **Issue panel:** the rules this issue puts at risk, why each one matched, and the answers. When
+  an answer is voided, it shows the text before and after the edit.
+- **Workflow check:** stops an issue from moving, for example to Done, while a rule on it is open.
+  An administrator adds it to the workflow steps that need it.
 - **Release check:** every open rule check for a version.
 - **Space settings:** rules, finance control templates, sample data, audit record.
-- **Rovo agent and MCP tool:** read the rules for an issue. Neither can sign one off.
+- **Rovo agent and MCP tool:** read the rules for an issue. Neither can sign one off. A button in
+  the panel opens the agent on that issue.
 
 A rule applies to an issue that shares one of its labels or components, or whose text mentions
 two of its keywords (or the only one, if the rule has just one).
@@ -18,9 +23,9 @@ two of its keywords (or the only one, if the rule has just one).
 An answer is voided when the rule text, or the summary, description, labels or
 components of the issue, change. Comments and status changes void nothing.
 
-Once the panel or the release check has shown a rule on an issue, it stays there until a person
-answers it, even if the issue is edited so that it no longer matches. It also goes away if an
-administrator changes what the rule matches.
+Once the panel, the release check or the workflow check has shown a rule on an issue, it stays
+there until a person answers it, even if the issue is edited so that it no longer matches. It also
+goes away if an administrator changes what the rule matches.
 
 ## Install and try it
 
@@ -33,10 +38,17 @@ Judges can start here. Nothing needs to be built.
 4. Open the issue "Add a fast path for small withdrawals". Press the apps button (hexagon) under
    the title and choose **Still True**. To show the panel on every issue in the space, open its
    "..." menu and choose **Show for all work items**.
-5. Answer a rule, edit the description, then press **Check again**: the answer is voided.
+5. Answer a rule, edit the description, then press **Check again**: the answer is voided, and the
+   panel shows what changed.
 6. In the space's tabs, open **More**, then **Still True release check**.
-7. If Rovo is active on the site, open Rovo chat on the same issue, switch to the agent
-   **Still True Rule Breaker** and choose "How could this issue break one of our rules?"
+7. If Rovo is active on the site, go back to the issue and press **Ask how this could break a
+   rule**. The agent **Still True Rule Breaker** opens and argues against the change.
+8. To make Jira enforce the answers: open Space settings, **Workflows**, **Edit workflow**. Select
+   the transition into Done, press **+** next to **Validate details**, choose **Still True rules are
+   answered**, then **Select**, **Add** and **Update workflow**. Now try to move the issue to Done
+   while a rule is open: Jira refuses and names the rule. If other spaces share the workflow, the
+   check runs there too, and lets every issue through where no rules exist. These steps are for
+   company-managed spaces.
 
 Leave the sample issues unassigned. If one is assigned to you, unassign it or turn off
 the assignee check under Still True rules, otherwise you cannot clear its rules alone.
@@ -76,9 +88,11 @@ a team or role as the owner, and leave people's names out of reasons.
 Status: deployed to production and shared by install link, but not yet installed from it.
 The development version is installed on a demo site. Sample data, answering, voiding
 after an edit, the release check, the audit record, the Rovo agent and the weekly personal
-data report work there, and so does keeping a rule listed after its label is removed. The
+data report work there, and so do keeping a rule listed after its label is removed, the workflow
+check, the text before and after an edit, and the button that opens the agent. The
 assignee check, the erasure of a closed account, two people answering at once, the notice about
-hidden issues and the re-creation of deleted sample issues have automated tests only. The MCP
+hidden issues, the re-creation of deleted sample issues, and edits made on the same screen as a
+move have automated tests only. The MCP
 tool has not been tried from an MCP client yet.
 
 The Atlassian CLI needs Node 24.22.1 or newer. Run it through `npx`, because a
@@ -123,8 +137,12 @@ npx -y @forge/cli@16 install --environment production --product jira
 - The release check reads at most 200 issues and says so when there are more.
 - It also says so when the release may have issues you cannot see. An issue hidden from the app
   itself cannot be noticed.
-- An issue edited before anyone has opened its panel or run a release check is judged only on
-  its new text and labels.
+- An issue edited before anyone has opened its panel, run a release check or tried to move it
+  past the workflow check is judged only on its new text and labels.
+- The workflow check protects only the steps it was added to, and Jira's workflow administrators can
+  remove it. If it cannot read the rules, it refuses the move. It was tried in a company-managed
+  space only, and Atlassian still labels this kind of check a preview.
+- The text before and after covers the summary, description and labels, not components or the rule.
 - If two people answer the same rule at the same moment, the later answer counts. Both are in
   the audit record.
 - The audit record shows its newest 2000 entries. Older ones stay stored.

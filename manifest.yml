@@ -14,6 +14,7 @@ modules:
         function: resolver
       render: native
       title: Still True release check
+      icon: resource:assets;logo.svg
   jira:projectSettingsPage:
     - key: still-true-rules
       resource: settings
@@ -21,9 +22,19 @@ modules:
         function: resolver
       render: native
       title: Still True rules
+      icon: resource:assets;logo.svg
+  jira:workflowValidator:
+    - key: still-true-validator
+      name: Still True rules are answered
+      description: Stops an issue from moving while a Still True rule on it has no valid answer.
+      function: validate-transition
+      projectTypes:
+        - company-managed
+        - team-managed
   rovo:agent:
     - key: still-true-agent
       name: Still True Rule Breaker
+      icon: resource:assets;logo.svg
       description: Argues how a planned change could break a rule your team depends on.
       prompt: resource:prompts;agent.md
       conversationStarters:
@@ -59,6 +70,8 @@ modules:
     - key: report-personal-data
       handler: index.reportPersonalData
       timeoutSeconds: 600
+    - key: validate-transition
+      handler: index.validateTransition
     - key: resolver
       handler: index.handler
     - key: get-rules

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 
 // hidden: ids this person may not see. broken: keys Jira fails to answer for.
-const jira = { admin: true, jiraAdmin: false, down: false, appDown: false, created: 0, issues: new Map(), hidden: new Set(), broken: new Set() };
+const jira = { admin: true, jiraAdmin: false, down: false, appDown: false, created: 0, issues: new Map(), hidden: new Set(), broken: new Set(), history: new Map() };
 const storage = new Map();
 const batches = { down: false };
 
@@ -28,6 +28,14 @@ const requestJira = (asApp) => async (path, { method, body } = {}) => {
   }
   if (path.endsWith('/assignee')) return reply(null, 204);
   if (path.includes('search/jql')) return reply({ issues: [...jira.issues.values()].filter((i) => asApp || !jira.hidden.has(i.id)) });
+  if (path.includes('/changelog')) {
+    // One change per page, so that code which reads only the first page fails.
+    const [id] = path.split('/issue/')[1].split('/');
+    if (jira.broken.has(`${id}/changelog`)) return reply({}, 503);
+    const all = jira.history.get(id) ?? [];
+    const start = Number(new URL(path, 'http://x').searchParams.get('startAt'));
+    return reply({ startAt: start, total: all.length, isLast: start + 1 >= all.length, values: all.slice(start, start + 1) });
+  }
   const wanted = path.split('/issue/')[1].split('?')[0];
   if (jira.broken.has(wanted)) return reply({}, 503);
   return find(wanted) ? reply(find(wanted)) : reply({}, 404);
@@ -105,6 +113,7 @@ mock.module('../src/core/matcher.js', {
 
 const { handler } = await import('../src/backend/resolvers.js');
 const { getRulesForIssue } = await import('../src/backend/actions.js');
+const { validateTransition } = await import('../src/backend/validator.js');
 const { reportAccounts } = await import('../src/backend/privacy.js');
 
 const invoke = (functionKey, payload = {}, issueId = '101', accountId = 'reviewer') =>
@@ -315,6 +324,81 @@ test('deleted sample issues are created again, and only those', async () => {
   const { keys } = await data('settings.loadSample');
   assert.deepEqual(keys, ['PAY-1', 'PAY-6', 'PAY-3', 'PAY-4', 'PAY-5']);
   assert.equal(jira.issues.size, 5);
+});
+
+const move = (key, modifiedFields) => validateTransition({ issue: { id: find(key)?.id, key }, modifiedFields });
+const answerAll = async (issueId) => {
+  for (const { rule, current } of Object.values(await panel(issueId))) {
+    await data('panel.answer', { ruleId: rule.id, verdict: 'holds', reason: 'Read the code and tests', seen: current }, issueId);
+  }
+};
+
+test('an issue with an open rule cannot be moved, and can once it is answered', async () => {
+  relabel('103', ['refunds']);
+  const refused = await move('PAY-3');
+  assert.equal(refused.result, false);
+  assert.match(refused.errorMessage, /Separation of duties/);
+  await answerAll('103');
+  assert.equal((await move('PAY-3')).result, true);
+});
+
+test('an issue that no rule concerns can be moved', async () => {
+  assert.equal((await move('PAY-5')).result, true);
+});
+
+test('an edit made while moving the issue counts', async () => {
+  const { description } = find('PAY-3').fields;
+  // Jira may send a field that was on the screen but not changed.
+  assert.equal((await move('PAY-3', { description, labels: ['refunds'] })).result, true);
+  const edited = structuredClone(description);
+  edited.content[0].content[0].text = 'Nobody needs to approve.';
+  assert.match((await move('PAY-3', { description: edited })).errorMessage, /Separation of duties/);
+});
+
+test('a rule that blocked a move stays after the issue is edited to avoid it', async () => {
+  relabel('105', ['settlement']);
+  assert.equal((await move('PAY-5')).result, false);
+  relabel('105', ['website']);
+  assert.equal((await move('PAY-5')).result, false);
+});
+
+test('a move is refused when the rules cannot be checked', async () => {
+  jira.appDown = true;
+  const refused = await move('PAY-3');
+  jira.appDown = false;
+  assert.equal(refused.result, false);
+  assert.match(refused.errorMessage, /could not be checked/);
+});
+
+test('a new issue can always be created', async () => {
+  assert.equal((await validateTransition({ issue: {}, modifiedFields: {} })).result, true);
+});
+
+test('a voided answer shows the text before and after, from edits made since the answer', async () => {
+  await answerAll('103');
+  const edit = (at, fieldId, fromString, toString) => ({ created: at, items: [{ fieldId, fromString, toString }] });
+  jira.history.set('103', [
+    edit('2020-01-01T00:00:00.000+0000', 'description', 'Far too old', 'One person can open and approve a refund of 100.'),
+    edit('2040-01-01T00:00:00.000+0000', 'description', 'One person can open and approve a refund of 100.', 'x'),
+    edit('2040-01-01T00:01:00.000+0000', 'description', 'x', 'One person can open and approve a refund of 500.'),
+    edit('2040-01-01T00:02:00.000+0000', 'assignee', 'Somebody', 'Somebody else'),
+  ]);
+  find('103').fields.description.content[0].content[0].text = 'One person can open and approve a refund of 500.';
+
+  const { 'separation-of-duties': rule } = await panel('103');
+  assert.equal(rule.status, 'voided');
+  assert.equal(rule.edits.length, 1);
+  assert.equal(rule.edits[0].part, 'description');
+  assert.match(rule.edits[0].before, /100\.$/);
+  assert.match(rule.edits[0].after, /500\.$/);
+  const agent = (await getRulesForIssue({ issueKey: 'PAY-3' }, {})).rules.find((r) => r.status === 'voided');
+  assert.deepEqual(agent.edits, rule.edits);
+
+  // The text is a help only: without it the answer is still voided.
+  jira.broken.add('103/changelog');
+  const plain = (await panel('103'))['separation-of-duties'];
+  jira.broken.clear();
+  assert.deepEqual([plain.status, plain.edits], ['voided', []]);
 });
 
 test('a long audit record keeps the newest entries', async () => {
