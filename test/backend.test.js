@@ -2,15 +2,17 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 
-const jira = { admin: true, jiraAdmin: false, down: false, issues: new Map() };
+// hidden: ids this person may not see. broken: keys Jira fails to answer for.
+const jira = { admin: true, jiraAdmin: false, down: false, appDown: false, created: 0, issues: new Map(), hidden: new Set(), broken: new Set() };
 const storage = new Map();
+const batches = { down: false };
 
 const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => structuredClone(body) });
 const find = (idOrKey) => [...jira.issues.values()].find((i) => i.id === idOrKey || i.key === idOrKey);
 
-const requestJira = async (path, { method, body } = {}) => {
+const requestJira = (asApp) => async (path, { method, body } = {}) => {
   const input = body && JSON.parse(body);
-  if (jira.down) return reply({}, 503);
+  if (jira.down || (asApp && jira.appDown)) return reply({}, 503);
   if (path.includes('mypermissions')) {
     const name = new URL(path, 'http://x').searchParams.get('permissions');
     const held = { ADMINISTER_PROJECTS: jira.admin, ADMINISTER: jira.jiraAdmin }[name] ?? true;
@@ -18,20 +20,23 @@ const requestJira = async (path, { method, body } = {}) => {
   }
   if (path.includes('createmeta')) return reply({ issueTypes: [{ id: '1', name: 'Task', subtask: false }] });
   if (path === '/rest/api/3/issue' && method === 'POST') {
-    const n = jira.issues.size + 1;
+    // Jira never gives a deleted issue's number to another issue.
+    const n = (jira.created += 1);
     const issue = { id: String(100 + n), key: `PAY-${n}`, fields: { ...input.fields, components: [], assignee: null } };
     jira.issues.set(issue.key, issue);
     return reply(issue, 201);
   }
   if (path.endsWith('/assignee')) return reply(null, 204);
-  if (path.includes('search/jql')) return reply({ issues: [...jira.issues.values()] });
-  return reply(find(path.split('/issue/')[1].split('?')[0]) ?? {}, 200);
+  if (path.includes('search/jql')) return reply({ issues: [...jira.issues.values()].filter((i) => asApp || !jira.hidden.has(i.id)) });
+  const wanted = path.split('/issue/')[1].split('?')[0];
+  if (jira.broken.has(wanted)) return reply({}, 503);
+  return find(wanted) ? reply(find(wanted)) : reply({}, 404);
 };
 
 const atlassian = { reports: [], replies: [], down: false };
 
 mock.module('@forge/api', {
-  defaultExport: { asUser: () => ({ requestJira }) },
+  defaultExport: { asUser: () => ({ requestJira: requestJira(false) }), asApp: () => ({ requestJira: requestJira(true) }) },
   namedExports: {
     privacy: {
       reportPersonalData: async (accounts) => {
@@ -44,12 +49,33 @@ mock.module('@forge/api', {
   },
 });
 
+// The documented limits of one batch call.
+const checkBatch = (items) => {
+  const keys = items.map((i) => i.key);
+  assert.ok(keys.length > 0 && keys.length <= 25 && new Set(keys).size === keys.length, 'invalid batch');
+  return keys;
+};
+
 mock.module('@forge/kvs', {
   namedExports: {
     WhereConditions: { beginsWith: (prefix) => prefix },
     kvs: {
       get: async (key) => structuredClone(storage.get(key)),
       set: async (key, value) => void storage.set(key, structuredClone(value)),
+      batchGet: async (items) => {
+        const keys = checkBatch(items);
+        const failed = (key) => ({ key, error: batches.down ? { code: 'TOO_MANY_REQUESTS' } : { code: 'KEY_NOT_FOUND' } });
+        const found = batches.down ? [] : keys.filter((key) => storage.has(key));
+        return {
+          successfulKeys: found.map((key) => ({ key, value: structuredClone(storage.get(key)) })),
+          failedKeys: keys.filter((key) => !found.includes(key)).map(failed),
+        };
+      },
+      batchSet: async (items) => {
+        checkBatch(items);
+        for (const { key, value } of items) storage.set(key, structuredClone(value));
+        return { successfulKeys: items.map(({ key }) => ({ key })), failedKeys: [] };
+      },
       query: () => {
         let prefix = '';
         let start = 0;
@@ -210,4 +236,94 @@ test('a Jira failure is an error, never an empty list of rules', async () => {
   assert.ok(response.error);
   assert.equal(response.data, undefined);
   jira.down = false;
+});
+
+const panel = async (issueId) => Object.fromEntries((await data('panel.load', {}, issueId)).results.map((r) => [r.rule.id, r]));
+const openRules = async (key) =>
+  (await data('release.check', { versionId: '' })).rows.filter((row) => row.key === key && row.blocking).map((row) => row.rule);
+const relabel = (issueId, labels) => void (find(issueId).fields.labels = labels);
+
+test('two people answering different rules at once both keep their answer', async () => {
+  const { 'dual-approval': first, 'no-double-spend': second } = await panel('102');
+  const answer = (result, verdict, who) =>
+    data('panel.answer', { ruleId: result.rule.id, verdict, reason: 'Read the retry code path', seen: result.current }, '102', who);
+  await answer(first, 'holds', 'p1');
+  await Promise.all([answer(first, 'changes', 'p1'), answer(second, 'holds', 'p2')]);
+
+  const after = await panel('102');
+  assert.equal(after['dual-approval'].status, 'changes');
+  assert.equal(after['no-double-spend'].status, 'holds');
+});
+
+test('a rule that was shown stays open after the issue is edited to avoid it', async () => {
+  assert.deepEqual(await openRules('PAY-3'), ['Separation of duties']);
+  relabel('103', []);
+  assert.deepEqual(await openRules('PAY-3'), ['Separation of duties']);
+
+  const { 'separation-of-duties': rule } = await panel('103');
+  assert.deepEqual([rule.status, rule.reasons], ['unanswered', []]);
+  await data('panel.answer', { ruleId: rule.rule.id, verdict: 'not_relevant', reason: 'The label was a mistake', seen: rule.current }, '103');
+  assert.deepEqual(await openRules('PAY-3'), []);
+});
+
+test('an administrator who narrows a rule clears it from issues it no longer matches', async () => {
+  relabel('104', ['ledger']);
+  const { reconciliation } = await panel('104');
+  relabel('104', ['account-page']);
+  assert.ok((await panel('104')).reconciliation);
+  await data('settings.saveRule', { rule: { ...reconciliation.rule, labels: ['settlement'] } });
+  assert.equal((await panel('104')).reconciliation, undefined);
+});
+
+test('the agent action stores nothing', async () => {
+  relabel('105', ['refunds']);
+  const before = storage.size;
+  assert.equal((await getRulesForIssue({ issueKey: 'PAY-5' }, {})).rules.length, 1);
+  assert.equal(storage.size, before);
+  relabel('105', ['website']);
+});
+
+test('a release with issues this person cannot see is never called complete', async () => {
+  const check = () => data('release.check', { versionId: '' });
+  assert.equal((await check()).hidden, false);
+
+  jira.hidden.add('102');
+  const partial = await check();
+  jira.hidden.clear();
+  assert.equal(partial.hidden, true);
+  assert.equal(partial.checked, 4);
+  assert.doesNotMatch(JSON.stringify(partial), /PAY-2|payout webhooks/);
+
+  jira.appDown = true;
+  assert.equal((await check()).hidden, true);
+  jira.appDown = false;
+});
+
+test('a storage failure during the release check is an error', async () => {
+  batches.down = true;
+  const response = await invoke('release.check', { versionId: '' });
+  batches.down = false;
+  assert.match(response.error, /storage/i);
+});
+
+test('deleted sample issues are created again, and only those', async () => {
+  jira.issues.delete('PAY-2');
+  jira.broken.add('PAY-4');
+  assert.ok((await invoke('settings.loadSample')).error);
+  jira.broken.clear();
+
+  const { keys } = await data('settings.loadSample');
+  assert.deepEqual(keys, ['PAY-1', 'PAY-6', 'PAY-3', 'PAY-4', 'PAY-5']);
+  assert.equal(jira.issues.size, 5);
+});
+
+test('a long audit record keeps the newest entries', async () => {
+  const at = (n) => new Date(Date.UTC(2030, 0, 1) + n * 1000).toISOString();
+  // Newest first, because storage does not promise an order.
+  for (let n = 2099; n >= 0; n -= 1) storage.set(`history:10:${at(n)}:101:x`, { at: at(n), reason: `entry ${n}.` });
+  const { csv, count, truncated } = await data('settings.export');
+  assert.deepEqual([count, truncated], [2000, true]);
+  assert.match(csv, /"entry 2099\."/);
+  assert.match(csv, /"entry 100\."/);
+  assert.doesNotMatch(csv, /"entry 99\."/);
 });

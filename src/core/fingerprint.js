@@ -26,4 +26,7 @@ export const fingerprint = (rule, issue) => ({
   components: hash([...issue.components].sort()),
 });
 
+/** Short id for what a rule matches on. */
+export const scopeOf = (rule) => hash([rule.labels, rule.components, rule.keywords].map((list) => [...list].sort())).slice(0, 16);
+
 export const changedParts = (then, now) => Object.keys(now).filter((part) => then?.[part] !== now[part]);

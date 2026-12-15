@@ -172,7 +172,7 @@ const Settings = () => {
                   setCsv(result.csv);
                   return result;
                 },
-                (r) => `${r.count} entries.${r.truncated ? ' The record is longer: this is not all of it.' : ''}`,
+                (r) => (r.truncated ? `The newest ${r.count} entries. Older ones are stored but not shown.` : `${r.count} entries.`),
               )
             }
           >

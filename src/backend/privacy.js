@@ -19,14 +19,12 @@ export const reportAccounts = async (now = new Date()) => {
   if (last && now - new Date(last) < MIN_GAP) return;
 
   const people = new Map();
-  for await (const { key, entries } of store.scanAnswers()) {
-    for (const entry of entries) {
-      for (const id of peopleIn(entry)) {
-        const person = people.get(id) ?? { oldest: entry.at, keys: new Set() };
-        if (entry.at < person.oldest) person.oldest = entry.at;
-        person.keys.add(key);
-        people.set(id, person);
-      }
+  for await (const { key, value: entry } of store.scanEntries()) {
+    for (const id of peopleIn(entry)) {
+      const person = people.get(id) ?? { oldest: entry.at, keys: new Set() };
+      if (entry.at < person.oldest) person.oldest = entry.at;
+      person.keys.add(key);
+      people.set(id, person);
     }
   }
 
@@ -40,7 +38,7 @@ export const reportAccounts = async (now = new Date()) => {
   // "updated" needs no work: the app keeps no name, email or picture to refresh.
   const gone = new Set(replies.filter((r) => r.status === 'closed').map((r) => r.accountId));
   const keys = new Set([...gone].flatMap((id) => [...(people.get(id)?.keys ?? [])]));
-  for (const key of keys) await store.updateEntries(key, (entry) => withoutPeople(entry, gone));
+  for (const key of keys) await store.updateEntry(key, (entry) => withoutPeople(entry, gone));
 
   // Saved last, so a run that fails part way is repeated in full.
   await store.saveLastReport(now.toISOString());

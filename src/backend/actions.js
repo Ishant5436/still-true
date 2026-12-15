@@ -1,13 +1,14 @@
 // Read-only on purpose. An agent may report a rule, but only a person signs it off.
 import { getIssue } from './jira.js';
 import { evaluate } from './service.js';
+import { getProject } from './store.js';
 
 export const getRulesForIssue = async (payload, context) => {
   // MCP callers have no Jira page context, so the input comes first.
   const key = String(payload?.issueKey ?? context?.jira?.issueKey ?? '').trim().toUpperCase();
   if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) return { error: 'Pass issueKey, for example PAY-12.' };
   const issue = await getIssue(key);
-  const results = await evaluate(issue);
+  const [{ results }] = await evaluate([issue], await getProject(issue.projectId));
   return {
     issueKey: key,
     summary: issue.summary,

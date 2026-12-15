@@ -7,7 +7,7 @@ import { SAMPLE_ISSUES, toAdf } from '../core/sample.js';
 import { TEMPLATES } from '../core/templates.js';
 import { toCsv } from '../core/text.js';
 import * as jira from './jira.js';
-import { evaluate, evaluateAll } from './service.js';
+import { evaluate, evaluateAndRemember } from './service.js';
 import * as store from './store.js';
 
 // The library is CommonJS: the bundler hands over the class, plain Node wraps it in .default.
@@ -52,7 +52,8 @@ const ruleEvent = (projectId, request, rule, verdict) =>
 define('panel.load', async (request) => {
   const issue = await jira.getIssue(request.context.extension.issue.id);
   const project = await store.getProject(issue.projectId);
-  return { results: await evaluate(issue, project), ruleCount: project.rules.length };
+  const [{ results }] = await evaluateAndRemember([issue], project);
+  return { results, ruleCount: project.rules.length };
 });
 
 define('panel.answer', async (request) => {
@@ -62,7 +63,8 @@ define('panel.answer', async (request) => {
     throw new Error('You need permission to edit this issue.');
   }
   const project = await store.getProject(issue.projectId);
-  const result = (await evaluate(issue, project)).find((r) => r.rule.id === ruleId);
+  const [{ results }] = await evaluate([issue], project);
+  const result = results.find((r) => r.rule.id === ruleId);
   if (!result) throw new Error('This rule no longer concerns the issue. Reload the panel.');
   const { accountId } = request.context;
   const refused = refusal({
@@ -94,8 +96,12 @@ define('release.check', async (request) => {
   const versionId = String(request.payload.versionId ?? '');
   if (versionId && !/^\d+$/.test(versionId)) throw new Error('Unknown version.');
   const scope = versionId ? ` AND fixVersion = ${versionId}` : '';
-  const { issues, truncated } = await jira.searchIssues(`project = ${Number(projectId)}${scope} ORDER BY updated DESC`);
-  return { ...summariseRelease(await evaluateAll(issues, projectId)), checked: issues.length, truncated };
+  const jql = `project = ${Number(projectId)}${scope} ORDER BY updated DESC`;
+  const { issues, truncated } = await jira.searchIssues(jql);
+  // A cut-off list is already called incomplete, and cannot be compared.
+  const hidden = !truncated && (await jira.hasHiddenIssues(jql, issues));
+  const evaluated = await evaluateAndRemember(issues, await store.getProject(projectId));
+  return { ...summariseRelease(evaluated), checked: issues.length, truncated, hidden };
 });
 
 define('settings.load', async (request) => {
@@ -158,7 +164,8 @@ define('settings.loadSample', async (request) => {
   const typeId = await jira.pickIssueType(projectId);
   const sample = await store.getSample(projectId);
   for (const item of SAMPLE_ISSUES) {
-    if (sample.created[item.summary]) continue;
+    const existing = sample.created[item.summary];
+    if (existing && (await jira.issueExists(existing))) continue;
     const { key } = await jira.createIssue({
       project: { id: projectId },
       issuetype: { id: typeId },

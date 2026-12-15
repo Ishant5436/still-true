@@ -6,14 +6,14 @@ export const MIN_REASON = 10;
 
 /**
  * Status of every rule that concerns one issue.
- * A rule with a stored answer stays listed even if it no longer matches, so that
- * removing a label cannot make an answered rule disappear.
+ * A rule that was answered or already shown stays listed even if it no longer
+ * matches, so that editing the issue cannot make it disappear.
  */
-export const evaluateIssue = (issue, rules, answers, matcher) =>
+export const evaluateIssue = (issue, rules, answers, matcher, shown = new Set()) =>
   rules.flatMap((rule) => {
     const reasons = matcher(rule, issue);
     const answer = answers[rule.id];
-    if (!reasons.length && !answer) return [];
+    if (!reasons.length && !answer && !shown.has(rule.id)) return [];
     const current = fingerprint(rule, issue);
     const changed = answer ? changedParts(answer.fingerprint, current) : [];
     const status = !answer ? 'unanswered' : changed.length ? 'voided' : answer.verdict;

@@ -14,6 +14,11 @@ who checked each rule on an issue. This page says what the app stores and what h
 - **References to issues.** The ID and key of each answered issue, and one-way hashes of its
   summary, description, labels and components. The hashes show that an issue has changed.
   They do not contain its text.
+- **Rules already shown.** The IDs of the issues on which a rule was shown, so that editing an
+  issue cannot make an open rule disappear.
+
+When someone runs the release check, the app also asks Jira whether the release has issues that
+person cannot see. It shows only that some may be hidden, and stores nothing about them.
 
 The app does not store email addresses, profile pictures or the text of your issues. Jira looks
 up people's names when a page is shown.
