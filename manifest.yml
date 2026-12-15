@@ -1,0 +1,94 @@
+modules:
+  jira:issuePanel:
+    - key: still-true-panel
+      resource: panel
+      resolver:
+        function: resolver
+      render: native
+      title: Still True
+      icon: resource:assets;logo.svg
+  jira:projectPage:
+    - key: still-true-release
+      resource: release
+      resolver:
+        function: resolver
+      render: native
+      title: Still True release check
+  jira:projectSettingsPage:
+    - key: still-true-rules
+      resource: settings
+      resolver:
+        function: resolver
+      render: native
+      title: Still True rules
+  rovo:agent:
+    - key: still-true-agent
+      name: Still True Rule Breaker
+      description: Argues how a planned change could break a rule your team depends on.
+      prompt: resource:prompts;agent.md
+      conversationStarters:
+        - How could this issue break one of our rules?
+        - What must stay true for this issue?
+      actions:
+        - get-rules-for-issue
+  action:
+    - key: get-rules-for-issue
+      name: Get rules for issue
+      function: get-rules
+      actionVerb: GET
+      description: >-
+        Returns the rules that a Jira issue puts at risk and whether a person
+        has answered each one. Call it before starting work on an issue. Read
+        only.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: A Jira issue key such as PAY-12.
+  rovo:mcp:
+    - key: still-true-mcp
+      name: Still True
+      tools:
+        - get-rules-for-issue
+  scheduledTrigger:
+    - key: personal-data-report
+      function: report-personal-data
+      interval: week
+  function:
+    - key: report-personal-data
+      handler: index.reportPersonalData
+      timeoutSeconds: 600
+    - key: resolver
+      handler: index.handler
+    - key: get-rules
+      handler: index.getRulesForIssue
+resources:
+  - key: panel
+    path: src/frontend/issue-panel.jsx
+  - key: release
+    path: src/frontend/project-page.jsx
+  - key: settings
+    path: src/frontend/settings.jsx
+  - key: prompts
+    path: prompts
+  - key: assets
+    path: assets
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
+    - report:personal-data
+app:
+  runtime:
+    name: nodejs24.x
+  id: ari:cloud:ecosystem::app/3f7d1626-fd8f-46f8-ad8e-a9a1c44e474c
+  rovo:
+    tag: controls
+    description: Shows which team rules a Jira issue puts at risk before work starts.
+    keywords:
+      - rules
+      - controls
+      - finance
+      - release
