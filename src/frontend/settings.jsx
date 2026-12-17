@@ -2,14 +2,23 @@ import React, { useState } from 'react';
 import ForgeReconciler, { Box, Button, ButtonGroup, CodeBlock, DynamicTable, Heading, Inline, Label, SectionMessage, Select, Spinner, Stack, Text, TextArea, Textfield, Toggle } from '@forge/react';
 import { call, Failure, useLoad } from './common.jsx';
 
-const EMPTY = { title: '', statement: '', owner: '', severity: 'high', labels: '', components: '', keywords: '' };
+const EMPTY = { title: '', statement: '', owner: '', severity: 'high', labels: '', components: '', keywords: '', risks: '' };
 const SEVERITIES = ['critical', 'high', 'medium'].map((value) => ({ label: value, value }));
 const asForm = (rule) => ({
   ...rule,
   labels: rule.labels.join(', '),
   components: rule.components.join(', '),
   keywords: rule.keywords.join(', '),
+  risks: (rule.risks ?? []).join(', '),
 });
+
+// The edit form shows the full lists. Here the first few are enough to recognise the rule.
+const brief = (words) => (words.length > 4 ? `${words.slice(0, 3).join(', ')} (+${words.length - 3})` : words.join(', '));
+const scopeText = (rule) => {
+  const tags = [...new Set([...rule.labels, ...rule.components])];
+  const words = [rule.keywords, rule.risks ?? []].filter((list) => list.length).map(brief).join(' with ');
+  return [tags.length && `is tagged ${brief(tags)}`, words && `mentions ${words}`].filter(Boolean).join(', or ');
+};
 
 const Field = ({ id, label, children }) => (
   <Box>
@@ -92,13 +101,13 @@ const Settings = () => {
       ) : (
         <DynamicTable
           rowsPerPage={20}
-          head={{ cells: ['Rule', 'Statement', 'Matches on', ''].map((content) => ({ key: content, content })) }}
+          head={{ cells: ['Rule', 'Statement', 'Applies when an issue', ''].map((content) => ({ key: content, content })) }}
           rows={data.rules.map((rule) => ({
             key: rule.id,
             cells: [
               { key: 'title', content: rule.title },
               { key: 'statement', content: rule.statement },
-              { key: 'scope', content: [...new Set([...rule.labels, ...rule.components, ...rule.keywords])].join(', ') },
+              { key: 'scope', content: scopeText(rule) },
               {
                 key: 'actions',
                 content: (
@@ -109,7 +118,14 @@ const Settings = () => {
                       isDisabled={busy}
                       onClick={() =>
                         deleting === rule.id
-                          ? run(() => update('settings.deleteRule', { ruleId: rule.id }), () => 'Rule deleted.')
+                          ? run(
+                              async () => {
+                                // A rule added again keeps its id, and must ask again before it is deleted.
+                                setDeleting('');
+                                await update('settings.deleteRule', { ruleId: rule.id });
+                              },
+                              () => 'Rule deleted.',
+                            )
                           : setDeleting(rule.id)
                       }
                     >
@@ -130,7 +146,9 @@ const Settings = () => {
         <Field id="owner" label="Owner (a team or role, not a person's name)"><Textfield {...field('owner')} /></Field>
         <Field id="labels" label="Labels, comma separated"><Textfield {...field('labels')} /></Field>
         <Field id="components" label="Components, comma separated"><Textfield {...field('components')} /></Field>
-        <Field id="keywords" label="Keywords, comma separated (an issue must mention two, or the only one)"><Textfield {...field('keywords')} /></Field>
+        <Field id="keywords" label="Keywords, comma separated: what the rule is about, such as payout or balance"><Textfield {...field('keywords')} /></Field>
+        <Field id="risks" label="Risk words, comma separated: what could break it, such as skip or delete"><Textfield {...field('risks')} /></Field>
+        <Text>An issue must mention one keyword and one risk word. Without risk words, it must mention two keywords, or the only one.</Text>
         <Field id="severity" label="Severity">
           <Select
             inputId="severity"

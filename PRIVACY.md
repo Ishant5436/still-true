@@ -10,7 +10,7 @@ who checked each rule on an issue. This page says what the app stores and what h
 - **Account IDs.** The Atlassian account ID of each person who answers a rule, or who changes
   the rules, and of the person the issue was assigned to when a rule was answered.
 - **Answers.** The answer, the reason the person typed, and the date and time.
-- **Rules.** The text, owner, labels, components and keywords your team enters.
+- **Rules.** The text, owner, labels, components, keywords and risk words your team enters.
 - **References to issues.** The ID and key of each answered issue, and one-way hashes of its
   summary, description, labels and components. The hashes show that an issue has changed.
   They do not contain its text.

@@ -17,8 +17,12 @@ workflow check, and Jira itself refuses to close the issue until they have.
 - **Rovo agent and MCP tool:** read the rules for an issue. Neither can sign one off. A button in
   the panel opens the agent on that issue.
 
-A rule applies to an issue that shares one of its labels or components, or whose text mentions
-two of its keywords (or the only one, if the rule has just one).
+A rule applies to an issue that shares one of its labels or components, or whose text mentions one
+of its keywords together with one of its risk words: "delete" and "ledger", for example. The two
+must share a sentence, or one of them must be in the summary. Word forms count, so "retry" also
+finds "retries". A rule without risk words needs two of its keywords (or the only one it has).
+Matching reads words, not meaning: it can miss an issue that is worded differently, so add your
+team's own words, or a label.
 
 An answer is voided when the rule text, or the summary, description, labels or
 components of the issue, change. Comments and status changes void nothing.
@@ -88,7 +92,8 @@ a team or role as the owner, and leave people's names out of reasons.
 Status: deployed to production and shared by install link, but not yet installed from it.
 The development version is installed on a demo site. Sample data, answering, voiding
 after an edit, the release check, the audit record, the Rovo agent and the weekly personal
-data report work there, and so do keeping a rule listed after its label is removed, the workflow
+data report work there, and so do finding a rule for an issue without labels, keeping a rule
+listed after its label is removed, the workflow
 check, the text before and after an edit, and the button that opens the agent. The
 assignee check, the erasure of a closed account, two people answering at once, the notice about
 hidden issues, the re-creation of deleted sample issues, and edits made on the same screen as a

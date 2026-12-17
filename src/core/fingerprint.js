@@ -26,7 +26,10 @@ export const fingerprint = (rule, issue) => ({
   components: hash([...issue.components].sort()),
 });
 
-/** Short id for what a rule matches on. */
-export const scopeOf = (rule) => hash([rule.labels, rule.components, rule.keywords].map((list) => [...list].sort())).slice(0, 16);
+/** Short id for what a rule matches on. Rules saved before risk words existed keep their id. */
+export const scopeOf = (rule) => {
+  const lists = [rule.labels, rule.components, rule.keywords, ...(rule.risks?.length ? [rule.risks] : [])];
+  return hash(lists.map((list) => [...list].sort())).slice(0, 16);
+};
 
 export const changedParts = (then, now) => Object.keys(now).filter((part) => then?.[part] !== now[part]);

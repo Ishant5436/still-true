@@ -16,10 +16,12 @@ export const cleanRule = (input) => {
     labels: toList(input.labels),
     components: toList(input.components),
     keywords: toList(input.keywords),
+    risks: toList(input.risks),
   };
   if (!rule.title || !rule.statement) throw new Error('A rule needs a title and a statement.');
   if (!rule.labels.length && !rule.components.length && !rule.keywords.length) {
     throw new Error('Add at least one label, component or keyword, or the rule can never match.');
   }
+  if (rule.risks.length && !rule.keywords.length) throw new Error('Risk words need at least one keyword to go with.');
   return rule;
 };
