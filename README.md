@@ -89,7 +89,8 @@ a team or role as the owner, and leave people's names out of reasons.
 
 ## Build it yourself
 
-Status: deployed to production and shared by install link, but not yet installed from it.
+Status: deployed to production and shared by install link. The production version is installed on
+a second site, where its rules page is in use; the full walkthrough has not been checked there yet.
 The development version is installed on a demo site. Sample data, answering, voiding
 after an edit, the release check, the audit record, the Rovo agent and the weekly personal
 data report work there, and so do finding a rule for an issue without labels, keeping a rule
