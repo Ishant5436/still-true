@@ -111,7 +111,12 @@ const Panel = () => {
           <Text>An administrator can add them in Space settings, under Apps, Still True rules.</Text>
         </SectionMessage>
       )}
-      {ruleCount > 0 && !results.length && <Text>None of the {ruleCount} rules is put at risk by this issue.</Text>}
+      {ruleCount > 0 && !results.length && (
+        <Text>
+          No rule matched this issue ({ruleCount} checked). Matching compares words, labels and components, not meaning, so it
+          can miss a risk. If a rule applies here, add one of its labels to the issue.
+        </Text>
+      )}
       {results.length > 0 && (
         <SectionMessage appearance={open ? 'warning' : 'success'}>
           <Text>{open ? `${open} of ${results.length} rule checks still open.` : 'Every rule check is answered.'}</Text>

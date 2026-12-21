@@ -98,8 +98,8 @@ data report work there, and so do finding a rule for an issue without labels, ke
 listed after its label is removed, the workflow
 check, the text before and after an edit, and the button that opens the agent. The
 assignee check, the erasure of a closed account, two people answering at once, the notice about
-hidden issues, the re-creation of deleted sample issues, and edits made on the same screen as a
-move have automated tests only. The MCP
+hidden issues, the re-creation of deleted sample issues, edits made on the same screen as a
+move, and a late reply to an older release check have automated tests only. The MCP
 tool has not been tried from an MCP client yet.
 
 The Atlassian CLI needs Node 24.22.1 or newer. Run it through `npx`, because a

@@ -4,11 +4,11 @@ import { Failure, StatusLozenge, useLoad } from './common.jsx';
 
 const ALL = { label: 'All issues in this space', value: '' };
 
-const verdictOf = ({ open, rows, checked, truncated, hidden }) => {
+const verdictOf = ({ open, rows, truncated, hidden }) => {
   if (open) return ['warning', `Not ready: ${open} rule ${open === 1 ? 'check is' : 'checks are'} open`];
   if (truncated) return ['warning', 'Incomplete: too many issues to check them all'];
   if (hidden) return ['warning', 'Incomplete: not every issue could be checked'];
-  if (!rows.length) return ['information', `No rule applies to the ${checked} issues checked`];
+  if (!rows.length) return ['information', 'No rule matched these issues'];
   return ['success', `Ready: every rule check is answered (${rows.length})`];
 };
 
@@ -22,7 +22,7 @@ const Report = ({ versionId }) => {
     <Stack space="space.200">
       <SectionMessage appearance={appearance} title={title}>
         <Text>
-          {data.checked} issues checked.{data.truncated ? ' Only the most recently updated ones were read.' : ''}
+          {data.checked} {data.checked === 1 ? 'issue' : 'issues'} checked.{data.truncated ? ' Only the most recently updated ones were read.' : ''}
           {data.hidden ? ' Some may be hidden from you. Ask someone who can see every issue to run this check.' : ''}
         </Text>
       </SectionMessage>

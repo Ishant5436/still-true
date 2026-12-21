@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Lozenge, SectionMessage, Text } from '@forge/react';
 import { invoke } from '@forge/bridge';
+import { newestOnly } from '../core/newest.js';
 
 export const call = async (name, payload = {}) => {
   const response = await invoke(name, payload);
@@ -11,14 +12,9 @@ export const call = async (name, payload = {}) => {
 /** Load on mount and whenever the payload changes. reload() keeps the old data on screen. */
 export const useLoad = (name, payload) => {
   const [state, setState] = useState({ loading: true });
+  const [request] = useState(newestOnly);
   const key = JSON.stringify(payload ?? {});
-  const reload = useCallback(async () => {
-    try {
-      setState({ data: await call(name, JSON.parse(key)) });
-    } catch (error) {
-      setState({ error: error.message });
-    }
-  }, [name, key]);
+  const reload = useCallback(() => request(() => call(name, JSON.parse(key)), setState), [request, name, key]);
   useEffect(() => {
     setState({ loading: true });
     reload();
