@@ -89,3 +89,34 @@ test('document text keeps paragraphs apart', () => {
   const paragraph = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
   assert.equal(adfToText({ type: 'doc', content: [paragraph('a'), paragraph('b')] }), 'a\nb\n');
 });
+
+test('evaluated rules put blocking checks first, then sort by severity', () => {
+  const medium = { ...rule, id: 'm', title: 'Medium rule', severity: 'medium' };
+  const high = { ...rule, id: 'h', title: 'High rule', severity: 'high' };
+  const critical = { ...rule, id: 'c', title: 'Critical rule', severity: 'critical' };
+  const clearedCritical = { ...rule, id: 'cc', title: 'Cleared critical', severity: 'critical' };
+  const [{ current }] = evaluateIssue(issue, [clearedCritical], {}, byLabel);
+  const answers = { [clearedCritical.id]: { verdict: 'holds', fingerprint: current } };
+  const results = evaluateIssue(issue, [medium, clearedCritical, high, critical], answers, byLabel);
+  assert.deepEqual(results.map((r) => r.rule.id), ['c', 'h', 'm', 'cc']);
+});
+
+test('release summary orders rows by blocking status and severity', () => {
+  const medium = { ...rule, id: 'm', title: 'Medium rule', severity: 'medium' };
+  const critical = { ...rule, id: 'c', title: 'Critical rule', severity: 'critical' };
+  const high = { ...rule, id: 'h', title: 'High rule', severity: 'high' };
+  const [{ current }] = evaluateIssue(issue, [critical], {}, byLabel);
+  const cleared = evaluateIssue(issue, [critical], { c: { verdict: 'holds', fingerprint: current } }, byLabel);
+  const open = evaluateIssue(issue, [medium, high], {}, byLabel);
+  const summary = summariseRelease([{ issue, results: [...cleared, ...open] }]);
+  assert.deepEqual(summary.rows.map((r) => r.rule), ['High rule', 'Medium rule', 'Critical rule']);
+  assert.equal(summary.open, 2);
+  assert.equal(summary.cleared, 1);
+});
+
+test('risk words require at least one keyword', () => {
+  assert.throws(
+    () => cleanRule({ title: 't', statement: 's', labels: ['withdrawals'], risks: ['skip'] }),
+    /keyword/,
+  );
+});

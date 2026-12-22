@@ -1,8 +1,14 @@
 import { changedParts, fingerprint } from './fingerprint.js';
+import { SEVERITIES } from './rules.js';
 
 export const VERDICTS = ['holds', 'changes', 'not_relevant'];
 const BLOCKING = new Set(['unanswered', 'voided', 'changes']);
 export const MIN_REASON = 10;
+
+const severityRank = (severity) => {
+  const index = SEVERITIES.indexOf(severity);
+  return index === -1 ? SEVERITIES.length : index;
+};
 
 /**
  * Status of every rule that concerns one issue.
@@ -10,15 +16,17 @@ export const MIN_REASON = 10;
  * matches, so that editing the issue cannot make it disappear.
  */
 export const evaluateIssue = (issue, rules, answers, matcher, shown = new Set()) =>
-  rules.flatMap((rule) => {
-    const reasons = matcher(rule, issue);
-    const answer = answers[rule.id];
-    if (!reasons.length && !answer && !shown.has(rule.id)) return [];
-    const current = fingerprint(rule, issue);
-    const changed = answer ? changedParts(answer.fingerprint, current) : [];
-    const status = !answer ? 'unanswered' : changed.length ? 'voided' : answer.verdict;
-    return [{ rule, reasons, status, changed, answer: answer ?? null, current, blocking: BLOCKING.has(status) }];
-  });
+  rules
+    .flatMap((rule) => {
+      const reasons = matcher(rule, issue);
+      const answer = answers[rule.id];
+      if (!reasons.length && !answer && !shown.has(rule.id)) return [];
+      const current = fingerprint(rule, issue);
+      const changed = answer ? changedParts(answer.fingerprint, current) : [];
+      const status = !answer ? 'unanswered' : changed.length ? 'voided' : answer.verdict;
+      return [{ rule, reasons, status, changed, answer: answer ?? null, current, blocking: BLOCKING.has(status) }];
+    })
+    .sort((a, b) => Number(b.blocking) - Number(a.blocking) || severityRank(a.rule.severity) - severityRank(b.rule.severity));
 
 /** Why an answer is refused, or null when it is accepted. */
 export const refusal = ({ verdict, reason, seen, current, issue, accountId, requireSecondPerson }) => {
@@ -34,9 +42,15 @@ export const refusal = ({ verdict, reason, seen, current, issue, accountId, requ
 
 /** Roll several evaluated issues into one release answer. */
 export const summariseRelease = (evaluated) => {
-  const rows = evaluated.flatMap(({ issue, results }) =>
-    results.map((r) => ({ key: issue.key, summary: issue.summary, rule: r.rule.title, status: r.status, blocking: r.blocking })),
-  );
+  const items = evaluated
+    .flatMap(({ issue, results }) =>
+      results.map((r) => ({
+        row: { key: issue.key, summary: issue.summary, rule: r.rule.title, status: r.status, blocking: r.blocking },
+        rank: severityRank(r.rule.severity),
+      })),
+    )
+    .sort((a, b) => Number(b.row.blocking) - Number(a.row.blocking) || a.rank - b.rank);
+  const rows = items.map(({ row }) => row);
   const open = rows.filter((row) => row.blocking).length;
-  return { rows: rows.sort((a, b) => Number(b.blocking) - Number(a.blocking)), open, cleared: rows.length - open };
+  return { rows, open, cleared: rows.length - open };
 };
