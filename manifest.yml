@@ -7,6 +7,17 @@ modules:
       render: native
       title: Still True
       icon: resource:assets;logo.svg
+  jira:issueContext:
+    - key: still-true-context
+      resource: panel
+      resolver:
+        function: resolver
+      render: native
+      title: Still True
+      label: Rule checks
+      icon: resource:assets;logo.svg
+      dynamicProperties:
+        function: issue-status
   jira:projectPage:
     - key: still-true-release
       resource: release
@@ -35,13 +46,17 @@ modules:
     - key: still-true-agent
       name: Still True Rule Breaker
       icon: resource:assets;logo.svg
-      description: Argues how a planned change could break a rule your team depends on.
+      description: >-
+        Argues how a planned change could break a rule your team depends on, and
+        raises rules that a word match missed. A person always gives the answer.
       prompt: resource:prompts;agent.md
       conversationStarters:
         - How could this issue break one of our rules?
         - What must stay true for this issue?
+        - Which of our other rules could this issue break?
       actions:
         - get-rules-for-issue
+        - raise-rule
   action:
     - key: get-rules-for-issue
       name: Get rules for issue
@@ -49,19 +64,54 @@ modules:
       actionVerb: GET
       description: >-
         Returns the rules that a Jira issue puts at risk and whether a person
-        has answered each one. Call it before starting work on an issue. Read
-        only.
+        has answered each one, and the team's other rules, which no word in the
+        issue matched. Call it before starting work on an issue. Read only.
       inputs:
         issueKey:
           title: Issue key
           type: string
           required: true
           description: A Jira issue key such as PAY-12.
+    - key: raise-rule
+      name: Raise rule on issue
+      function: raise
+      actionVerb: CREATE
+      description: >-
+        Puts one of the team's rules on a Jira issue as an open question, when
+        the issue contradicts it but no word matched. The person confirms it
+        first. It cannot answer, change or remove a rule.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: true
+          description: A Jira issue key such as PAY-12.
+        rule:
+          title: Rule
+          type: string
+          required: true
+          description: The exact title of a rule in otherRules, from Get rules for issue.
+        quote:
+          title: The issue says
+          type: string
+          required: true
+          description: The words that contradict the rule, copied exactly and in one piece from the summary or the description. The app checks that they are there.
+        reason:
+          title: Why it matters
+          type: string
+          required: true
+          description: One sentence that says how those words break the rule. If it needs could or might, it is a guess, so do not raise the rule.
   rovo:mcp:
     - key: still-true-mcp
       name: Still True
       tools:
         - get-rules-for-issue
+  trigger:
+    - key: issue-created-or-edited
+      function: remember-rules
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
   scheduledTrigger:
     - key: personal-data-report
       function: report-personal-data
@@ -72,10 +122,16 @@ modules:
       timeoutSeconds: 600
     - key: validate-transition
       handler: index.validateTransition
+    - key: issue-status
+      handler: index.issueStatus
+    - key: remember-rules
+      handler: index.rememberRules
     - key: resolver
       handler: index.handler
     - key: get-rules
       handler: index.getRulesForIssue
+    - key: raise
+      handler: index.raiseRule
 resources:
   - key: panel
     path: src/frontend/issue-panel.jsx

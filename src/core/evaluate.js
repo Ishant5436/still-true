@@ -6,18 +6,19 @@ export const MIN_REASON = 10;
 
 /**
  * Status of every rule that concerns one issue.
- * A rule that was answered or already shown stays listed even if it no longer
- * matches, so that editing the issue cannot make it disappear.
+ * A rule that was answered, already shown or raised by the agent stays listed even if
+ * it does not match, so that editing the issue cannot make it disappear.
  */
-export const evaluateIssue = (issue, rules, answers, matcher, shown = new Set()) =>
+export const evaluateIssue = (issue, rules, answers, matcher, shown = new Set(), raised = {}) =>
   rules.flatMap((rule) => {
     const reasons = matcher(rule, issue);
     const answer = answers[rule.id];
-    if (!reasons.length && !answer && !shown.has(rule.id)) return [];
+    const concern = raised[rule.id]?.reason ?? null;
+    if (!reasons.length && !answer && !concern && !shown.has(rule.id)) return [];
     const current = fingerprint(rule, issue);
     const changed = answer ? changedParts(answer.fingerprint, current) : [];
     const status = !answer ? 'unanswered' : changed.length ? 'voided' : answer.verdict;
-    return [{ rule, reasons, status, changed, answer: answer ?? null, current, blocking: BLOCKING.has(status) }];
+    return [{ rule, reasons, raised: concern, status, changed, answer: answer ?? null, current, blocking: BLOCKING.has(status) }];
   });
 
 /** Why an answer is refused, or null when it is accepted. */

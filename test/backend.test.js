@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 
 // hidden: ids this person may not see. broken: keys Jira fails to answer for.
-const jira = { admin: true, jiraAdmin: false, down: false, appDown: false, created: 0, issues: new Map(), hidden: new Set(), broken: new Set(), history: new Map() };
+const jira = { admin: true, jiraAdmin: false, canEdit: true, down: false, appDown: false, created: 0, issues: new Map(), hidden: new Set(), broken: new Set(), history: new Map() };
 const storage = new Map();
 const batches = { down: false };
+const used = { reads: 0, writes: 0 };
 
 const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => structuredClone(body) });
 const find = (idOrKey) => [...jira.issues.values()].find((i) => i.id === idOrKey || i.key === idOrKey);
@@ -15,7 +16,7 @@ const requestJira = (asApp) => async (path, { method, body } = {}) => {
   if (jira.down || (asApp && jira.appDown)) return reply({}, 503);
   if (path.includes('mypermissions')) {
     const name = new URL(path, 'http://x').searchParams.get('permissions');
-    const held = { ADMINISTER_PROJECTS: jira.admin, ADMINISTER: jira.jiraAdmin }[name] ?? true;
+    const held = { ADMINISTER_PROJECTS: jira.admin, ADMINISTER: jira.jiraAdmin, EDIT_ISSUES: jira.canEdit }[name] ?? true;
     return reply({ permissions: { [name]: { havePermission: held } } });
   }
   if (path.includes('createmeta')) return reply({ issueTypes: [{ id: '1', name: 'Task', subtask: false }] });
@@ -68,9 +69,10 @@ mock.module('@forge/kvs', {
   namedExports: {
     WhereConditions: { beginsWith: (prefix) => prefix },
     kvs: {
-      get: async (key) => structuredClone(storage.get(key)),
-      set: async (key, value) => void storage.set(key, structuredClone(value)),
+      get: async (key) => ((used.reads += 1), structuredClone(storage.get(key))),
+      set: async (key, value) => ((used.writes += 1), void storage.set(key, structuredClone(value))),
       batchGet: async (items) => {
+        used.reads += 1;
         const keys = checkBatch(items);
         const failed = (key) => ({ key, error: batches.down ? { code: 'TOO_MANY_REQUESTS' } : { code: 'KEY_NOT_FOUND' } });
         const found = batches.down ? [] : keys.filter((key) => storage.has(key));
@@ -80,6 +82,7 @@ mock.module('@forge/kvs', {
         };
       },
       batchSet: async (items) => {
+        used.writes += 1;
         checkBatch(items);
         for (const { key, value } of items) storage.set(key, structuredClone(value));
         return { successfulKeys: items.map(({ key }) => ({ key })), failedKeys: [] };
@@ -112,8 +115,9 @@ mock.module('../src/core/matcher.js', {
 });
 
 const { handler } = await import('../src/backend/resolvers.js');
-const { getRulesForIssue } = await import('../src/backend/actions.js');
+const { getRulesForIssue, raiseRule } = await import('../src/backend/actions.js');
 const { validateTransition } = await import('../src/backend/validator.js');
+const { issueStatus, rememberRules } = await import('../src/backend/events.js');
 const { reportAccounts } = await import('../src/backend/privacy.js');
 
 const invoke = (functionKey, payload = {}, issueId = '101', accountId = 'reviewer') =>
@@ -147,7 +151,7 @@ test('only an administrator can change rules', async () => {
 test('sample data loads once', async () => {
   await data('settings.loadSample');
   await data('settings.loadSample');
-  assert.equal(jira.issues.size, 5);
+  assert.equal(jira.issues.size, 6);
 });
 
 test('answer, edit, voided, answer again', async () => {
@@ -165,7 +169,7 @@ test('answer, edit, voided, answer again', async () => {
 
 test('the release check and the audit record see the same state', async () => {
   const release = await data('release.check', { versionId: '' });
-  assert.equal(release.checked, 5);
+  assert.equal(release.checked, 6);
   assert.ok(release.open > 0);
   const { csv } = await data('settings.export');
   assert.match(csv, /"PAY-1","Dual approval for money leaving","holds"/);
@@ -300,7 +304,7 @@ test('a release with issues this person cannot see is never called complete', as
   const partial = await check();
   jira.hidden.clear();
   assert.equal(partial.hidden, true);
-  assert.equal(partial.checked, 4);
+  assert.equal(partial.checked, 5);
   assert.doesNotMatch(JSON.stringify(partial), /PAY-2|payout webhooks/);
 
   jira.appDown = true;
@@ -322,8 +326,8 @@ test('deleted sample issues are created again, and only those', async () => {
   jira.broken.clear();
 
   const { keys } = await data('settings.loadSample');
-  assert.deepEqual(keys, ['PAY-1', 'PAY-6', 'PAY-3', 'PAY-4', 'PAY-5']);
-  assert.equal(jira.issues.size, 5);
+  assert.deepEqual(keys, ['PAY-1', 'PAY-7', 'PAY-3', 'PAY-4', 'PAY-5', 'PAY-6']);
+  assert.equal(jira.issues.size, 6);
 });
 
 const move = (key, modifiedFields) => validateTransition({ issue: { id: find(key)?.id, key }, modifiedFields });
@@ -399,6 +403,147 @@ test('a voided answer shows the text before and after, from edits made since the
   const plain = (await panel('103'))['separation-of-duties'];
   jira.broken.clear();
   assert.deepEqual([plain.status, plain.edits], ['voided', []]);
+});
+
+const addIssue = (id, labels) =>
+  jira.issues.set(`PAY-${id}`, { id, key: `PAY-${id}`, fields: { ...structuredClone(find('106').fields), labels } });
+const statusOf = async (issueId) => (await issueStatus({ extension: { issue: { id: issueId } } })).status.value.label;
+
+test('every issue shows how many rule checks are open, and never a guess', async () => {
+  addIssue('200', ['refunds']);
+  assert.equal(await statusOf('200'), '1 open');
+  await answerAll('200');
+  assert.equal(await statusOf('200'), 'All answered');
+  assert.equal(await statusOf('106'), 'None matched');
+  jira.appDown = true;
+  assert.equal(await statusOf('200'), 'Not checked');
+  jira.appDown = false;
+  jira.issues.delete('PAY-200');
+});
+
+// What Jira sends when somebody creates or edits an issue.
+const happened = (issueId, ...fieldIds) =>
+  rememberRules({ issue: { id: issueId, fields: { project: { id: '10' } } }, ...(fieldIds.length && { changelog: { items: fieldIds.map((fieldId) => ({ fieldId })) } }) });
+
+test('a rule is kept from the moment an issue is created or edited, before anyone opens it', async () => {
+  for (const id of ['201', '202', '203']) addIssue(id, ['refunds']);
+  await happened('201');
+  await happened('202', 'labels');
+  // Nothing that a rule reads was edited, so this one is not looked at.
+  await happened('203', 'status', 'assignee');
+  for (const id of ['201', '202', '203']) relabel(id, []);
+
+  assert.deepEqual(Object.keys(await panel('201')), ['separation-of-duties']);
+  assert.deepEqual(Object.keys(await panel('202')), ['separation-of-duties']);
+  assert.deepEqual(Object.keys(await panel('203')), []);
+  for (const key of ['PAY-201', 'PAY-202', 'PAY-203']) jira.issues.delete(key);
+});
+
+test('an event about an issue Jira cannot return does not crash', async () => {
+  await happened('999');
+});
+
+test('views and bulk edits stay small against the storage limits of a site', async () => {
+  const cost = async (work) => {
+    Object.assign(used, { reads: 0, writes: 0 });
+    await work();
+    return [used.reads, used.writes];
+  };
+  addIssue('210', ['refunds']);
+  assert.deepEqual(await cost(() => happened('210')), [1, 1]);
+  assert.deepEqual(await cost(() => happened('210', 'status')), [0, 0]);
+  assert.deepEqual(await cost(() => statusOf('210')), [2, 0]);
+  jira.issues.delete('PAY-210');
+});
+
+const asker = { principal: { accountId: 'asker' } };
+const DUAL = 'Dual approval for money leaving';
+const raise = (rule, words) =>
+  raiseRule({ issueKey: 'PAY-6', rule, quote: 'the remaining funds go to the customer', reason: 'One person sends it alone.', ...words }, asker);
+
+test('the agent also gets the rules that no word matched', async () => {
+  const { rules, otherRules } = await getRulesForIssue({ issueKey: 'PAY-6' });
+  assert.deepEqual(rules, []);
+  assert.equal(otherRules.length, 6);
+  assert.ok(otherRules.every((rule) => rule.title && rule.statement && rule.severity));
+
+  const listed = await getRulesForIssue({ issueKey: 'PAY-1' });
+  const titles = [...listed.rules, ...listed.otherRules].map((rule) => rule.title);
+  assert.deepEqual([titles.length, new Set(titles).size], [6, 6]);
+});
+
+test('on an issue page the agent needs no key, and a wrong key is never swapped for the page', async () => {
+  const context = { jira: { issueKey: 'PAY-6' } };
+  assert.equal((await getRulesForIssue({ context })).issueKey, 'PAY-6');
+  assert.ok((await getRulesForIssue({ issueKey: 'the refund one', context })).error);
+});
+
+test('the agent cannot raise a rule without a real rule, a reason and permission to edit', async () => {
+  const before = storage.size;
+  assert.match((await raise('Dual approval')).error, /title/);
+  assert.match((await raise(undefined)).error, /title/);
+  assert.match((await raise(DUAL, { reason: 'risky' })).error, /reason/);
+  jira.canEdit = false;
+  assert.match((await raise(DUAL)).error, /permission/);
+  jira.canEdit = true;
+  assert.equal(storage.size, before);
+});
+
+test('the agent cannot raise a rule on words that are not in the issue', async () => {
+  const before = storage.size;
+  for (const quote of [undefined, '', '"button"', 'the remaining funds go to the bank', 'no second approval is needed']) {
+    assert.match((await raise(DUAL, { quote })).error, /quote is not in the issue/, String(quote));
+  }
+  assert.equal(storage.size, before);
+});
+
+test('the agent does not guess between two rules with the same title', async () => {
+  const twin = { title: DUAL.toUpperCase(), statement: 'A second rule', labels: ['twin'] };
+  const { rules } = await data('settings.saveRule', { rule: twin });
+  assert.match((await raise(DUAL)).error, /Two rules/);
+  await data('settings.deleteRule', { ruleId: rules.at(-1).id });
+});
+
+test('a rule the agent raises blocks the issue until a person answers it', async () => {
+  assert.equal((await move('PAY-6')).result, true);
+  assert.equal((await raise(` ${DUAL.toLowerCase()} `, { quote: '"One support agent presses a button,"' })).raised, true);
+
+  const { 'dual-approval': rule } = await panel('106');
+  assert.deepEqual([rule.status, rule.reasons, rule.blocking], ['unanswered', [], true]);
+  assert.equal(rule.raised, '"One support agent presses a button": One person sends it alone.');
+  assert.match((await move('PAY-6')).errorMessage, /Dual approval/);
+  assert.deepEqual(await openRules('PAY-6'), [DUAL]);
+
+  await answerAll('106');
+  assert.equal((await move('PAY-6')).result, true);
+  assert.match((await data('settings.export')).csv, /"PAY-6","Dual approval for money leaving","raised by agent",.*"asker"/);
+});
+
+test('the agent cannot reopen what a person answered', async () => {
+  const before = storage.size;
+  const again = await raise(DUAL);
+  assert.deepEqual([again.raised, again.status], [false, 'holds']);
+  assert.equal((await panel('106'))['dual-approval'].status, 'holds');
+  assert.equal(storage.size, before);
+});
+
+test('a raised rule stays when an administrator changes what the rule matches', async () => {
+  await raise('Permanent record of balance changes');
+  const { 'audit-trail': before } = await panel('106');
+  await data('settings.saveRule', { rule: { ...before.rule, keywords: ['general ledger'] } });
+  assert.equal((await panel('106'))['audit-trail'].status, 'unanswered');
+});
+
+test('what the agent found always holds the quote, and only once', async () => {
+  const quote = 'One support agent presses a button';
+  const found = async (title, reason) => {
+    await raise(title, { quote, reason });
+    return Object.values(await panel('106')).find(({ rule }) => rule.title === title).raised;
+  };
+  const repeats = 'The issue says "one support agent presses a button", but the rule needs two people.';
+  assert.equal(await found('Separation of duties', repeats), repeats);
+  const quoteAfterTheCut = `${'A long reason. '.repeat(50)}${quote}`;
+  assert.match(await found('Limits apply to the total', quoteAfterTheCut), /^"One support agent presses a button": A long reason\./);
 });
 
 test('a long audit record keeps the newest entries', async () => {

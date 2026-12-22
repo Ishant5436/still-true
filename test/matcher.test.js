@@ -39,6 +39,11 @@ test('a single passing keyword does not flag a read-only chart', () => {
   assert.deepEqual(ruleApplies(auditTrail, sample('Show balance history')), []);
 });
 
+// If this fails, the sample no longer shows what the agent is for.
+test('one sample issue breaks a rule without using any of its words', () => {
+  for (const template of TEMPLATES) assert.deepEqual(ruleApplies(template, sample('Cash out an account')), []);
+});
+
 const byWords = (...keywords) => ({ labels: [], components: [], keywords });
 const says = (summary) => ({ summary, description: '', labels: [], components: [] });
 

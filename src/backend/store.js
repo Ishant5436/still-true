@@ -20,6 +20,10 @@ const answerKey = (issueId, ruleId) => `answer:${issueId}:${ruleId}`;
 // The key holds what the rule matches on, so narrowing a rule retires its old markers.
 const shownKey = (issueId, rule) => `shown:${issueId}:${rule.id}:${scopeOf(rule)}`;
 
+// A rule the agent raised after reading the issue. It did not come from the words the rule matches
+// on, so unlike the markers above it stays when those words are edited.
+const raisedKey = (issueId, ruleId) => `concern:${issueId}:${ruleId}`;
+
 const chunks = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
 
 const inBatches = async (items, work) => {
@@ -44,22 +48,29 @@ const readMany = async (keys) => {
   return found;
 };
 
-/** For each issue id, the stored answers by rule id and the ids of rules already shown on it. */
-export const getChecks = async (issueIds, rules) => {
-  const keys = issueIds.flatMap((id) => rules.flatMap((rule) => [answerKey(id, rule.id), shownKey(id, rule)]));
-  const stored = await (issueIds.length === 1 ? readCurrent(keys) : readMany(keys));
+/**
+ * For each issue id: the answers by rule id, the ids of rules already shown, and what the agent raised.
+ * asHint reads one issue as a batch too. That is one read against the limit instead of three per rule.
+ */
+export const getChecks = async (issueIds, rules, { asHint = false } = {}) => {
+  const keys = issueIds.flatMap((id) => rules.flatMap((rule) => [answerKey(id, rule.id), shownKey(id, rule), raisedKey(id, rule.id)]));
+  const stored = await (issueIds.length === 1 && !asHint ? readCurrent(keys) : readMany(keys));
   return new Map(
     issueIds.map((id) => [
       id,
       {
         answers: Object.fromEntries(rules.map((rule) => [rule.id, stored.get(answerKey(id, rule.id))])),
         shown: new Set(rules.filter((rule) => stored.get(shownKey(id, rule))).map((rule) => rule.id)),
+        raised: Object.fromEntries(rules.map((rule) => [rule.id, stored.get(raisedKey(id, rule.id))])),
       },
     ]),
   );
 };
 
 export const saveAnswer = (issueId, ruleId, answer) => kvs.set(answerKey(issueId, ruleId), answer);
+
+/** No account id here: the weekly report reads only answers and history. Who asked is in the history. */
+export const saveRaised = (issueId, ruleId, reason) => kvs.set(raisedKey(issueId, ruleId), { reason });
 
 /** Remember that these rules were shown, so that editing the issue cannot remove them. */
 export const saveShown = (pairs) =>

@@ -1,5 +1,6 @@
 // Demo issues. They rely on labels and words only, so loading them needs no
-// component or version setup in the project.
+// component or version setup in the project. The last one breaks a rule without using
+// any of its words: the app lists nothing for it, and the agent has to find it.
 export const SAMPLE_ISSUES = [
   {
     summary: 'Add a fast path for small withdrawals',
@@ -25,6 +26,11 @@ export const SAMPLE_ISSUES = [
     summary: 'Update the footer copyright year',
     description: 'Text change on the marketing site.',
     labels: ['website'],
+  },
+  {
+    summary: 'Cash out an account when the customer leaves',
+    description: "One support agent presses a button and the remaining funds go to the customer's bank.",
+    labels: ['offboarding'],
   },
 ];
 

@@ -32,7 +32,8 @@ const toIssue = ({ id, key, fields }) => ({
   assigneeId: fields.assignee?.accountId ?? null,
 });
 
-const EDITABLE = ['summary', 'description', 'components', 'labels'];
+/** The parts of an issue that rules match on. */
+export const EDITABLE = ['summary', 'description', 'components', 'labels'];
 
 // Jira may list a field that was on the screen but not changed, so equal text keeps the saved value.
 const withModified = (fields, modified) => {

@@ -1,21 +1,27 @@
 # Still True privacy policy
 
-Last updated: 15 December 2026
+Last updated: 22 December 2026
 
 Still True is a Jira app. Teams use it to write down rules that must never break, and to record
 who checked each rule on an issue. This page says what the app stores and what happens to it.
 
 ## What the app stores
 
-- **Account IDs.** The Atlassian account ID of each person who answers a rule, or who changes
-  the rules, and of the person the issue was assigned to when a rule was answered.
+- **Account IDs.** The Atlassian account ID of each person who answers a rule, who changes the
+  rules, or who confirms a rule that the Rovo agent raises, and of the person the issue was assigned
+  to when a rule was answered.
 - **Answers.** The answer, the reason the person typed, and the date and time.
 - **Rules.** The text, owner, labels, components, keywords and risk words your team enters.
 - **References to issues.** The ID and key of each answered issue, and one-way hashes of its
   summary, description, labels and components. The hashes show that an issue has changed.
   They do not contain its text.
-- **Rules already shown.** The IDs of the issues on which a rule was shown, so that editing an
-  issue cannot make an open rule disappear.
+- **Rules already on an issue.** The IDs of the issues on which a rule matched or was shown, so that
+  editing an issue cannot make an open rule disappear.
+- **Rules the agent raised.** Which rule, the words that the agent quoted from the issue, and its
+  reason. The audit record keeps them too. This quote is the only issue text that the app stores.
+
+The app reads an issue when it is created or edited, to see which rules it matches, and when
+someone opens it, to show how many rule checks are open.
 
 When someone runs the release check, the app also asks Jira whether the release has issues that
 person cannot see. It shows only that some may be hidden, and stores nothing about them.
@@ -25,8 +31,8 @@ what the text was before and what it is now. It stores none of that text. If an 
 the workflow check, the app also reads the issue each time someone moves it through that step, and
 the message it shows names only your rules.
 
-The app does not store email addresses, profile pictures or the text of your issues. Jira looks
-up people's names when a page is shown.
+The app does not store email addresses or profile pictures, or any issue text apart from the quotes
+above. Jira looks up people's names when a page is shown.
 
 Reasons, rule text and rule owners are free text. Please do not put personal details in them.
 
@@ -36,8 +42,9 @@ All of it is kept in the app storage that Atlassian provides for your site. The 
 of its own and does not send your data to any other company.
 
 If someone uses the Rovo agent, the issue's summary and description, the parts of them that changed
-since a voided answer, its rules, and the reasons given in current answers are passed to Atlassian's Rovo. If your administrator connects an outside
-AI tool to the app's MCP tool, the same information goes to that tool when it asks about an issue.
+since a voided answer, the rules of that Jira space, and the reasons given in current answers are
+passed to Atlassian's Rovo. If your administrator connects an outside AI tool to the app's MCP tool,
+the same information goes to that tool when it asks about an issue.
 
 ## What the developer can see
 

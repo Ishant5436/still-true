@@ -9,17 +9,22 @@ export const call = async (name, payload = {}) => {
   return response?.data;
 };
 
-/** Load on mount and whenever the payload changes. reload() keeps the old data on screen. */
+/**
+ * Load on mount and whenever the payload changes. reload() keeps the old data on screen.
+ * refresh() is for checks nobody asked for: if one fails, the screen stays as it is.
+ */
 export const useLoad = (name, payload) => {
   const [state, setState] = useState({ loading: true });
   const [request] = useState(newestOnly);
   const key = JSON.stringify(payload ?? {});
-  const reload = useCallback(() => request(() => call(name, JSON.parse(key)), setState), [request, name, key]);
+  const run = useCallback((report) => request(() => call(name, JSON.parse(key)), report), [request, name, key]);
+  const reload = useCallback(() => run(setState), [run]);
+  const refresh = useCallback(() => run((outcome) => outcome.data && setState(outcome)), [run]);
   useEffect(() => {
     setState({ loading: true });
     reload();
   }, [reload]);
-  return { ...state, reload, setData: (data) => setState({ data }) };
+  return { ...state, reload, refresh, setData: (data) => setState({ data }) };
 };
 
 const STATUS = {

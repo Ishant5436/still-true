@@ -11,6 +11,14 @@ export const adfToText = (node) => {
     : inner;
 };
 
+const wordsOf = (text) => String(text ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** True when these words stand in the text, in this order. Case, punctuation and line breaks do not count. */
+export const isQuoteFrom = (quote, text) => {
+  const quoted = wordsOf(quote);
+  return quoted.length > 1 && ` ${wordsOf(text).join(' ')} `.includes(` ${quoted.join(' ')} `);
+};
+
 // A cell that starts with one of these is run as a formula by spreadsheet programs.
 const csvCell = (value) => {
   const text = String(value ?? '');

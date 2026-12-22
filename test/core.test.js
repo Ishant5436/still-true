@@ -4,7 +4,7 @@ import { evaluateIssue, refusal, summariseRelease } from '../src/core/evaluate.j
 import { mentioned } from '../src/core/matcher.js';
 import { cleanRule } from '../src/core/rules.js';
 import { TEMPLATES } from '../src/core/templates.js';
-import { adfToText, toCsv } from '../src/core/text.js';
+import { adfToText, isQuoteFrom, toCsv } from '../src/core/text.js';
 
 // A stand-in matcher keeps these tests independent of the real matching policy.
 const byLabel = (rule, issue) => rule.labels.filter((l) => issue.labels.includes(l));
@@ -88,4 +88,14 @@ test('export neutralises spreadsheet formulas', () => {
 test('document text keeps paragraphs apart', () => {
   const paragraph = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
   assert.equal(adfToText({ type: 'doc', content: [paragraph('a'), paragraph('b')] }), 'a\nb\n');
+});
+
+test('a quote counts only when its words stand together in the text', () => {
+  const text = "One support agent presses a button,\nand the funds go to the customer's bank.";
+  for (const quote of ['one support agent', 'PRESSES A BUTTON AND the funds', '\u201cthe customer\u2019s bank.\u201d']) {
+    assert.ok(isQuoteFrom(quote, text), quote);
+  }
+  for (const quote of ['', 'button', 'one agent presses', 'the funds go to the bank', 'port agent presses', null]) {
+    assert.ok(!isQuoteFrom(quote, text), String(quote));
+  }
 });

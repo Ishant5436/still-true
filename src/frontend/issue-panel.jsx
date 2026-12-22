@@ -6,19 +6,38 @@ import { call, Failure, labelOf, StatusLozenge, useLoad } from './common.jsx';
 
 const AGENT = { type: 'forge', agentKey: 'still-true-agent', agentName: 'Still True Rule Breaker' };
 
-/** Shown only where Rovo is active. The agent argues against the change; it cannot answer a rule. */
-const AskAgent = ({ issueKey }) => {
+const LOOK_EVERY = 10 * 1000;
+const LOOK_FOR = 5 * 60 * 1000;
+
+const useRovo = () => {
   const [enabled, setEnabled] = useState(false);
-  const [error, setError] = useState('');
   useEffect(() => {
     rovo.isEnabled().then(setEnabled, () => setEnabled(false));
   }, []);
-  if (!enabled) return null;
-  const ask = () =>
-    rovo.open({ ...AGENT, prompt: `How could ${issueKey} break the rules that are still open?` }).catch((failure) => setError(failure.message));
+  return enabled;
+};
+
+/** The agent can raise a rule while its chat is open, so the panel looks again for a few minutes. */
+const useWatch = (refresh) => {
+  const [since, setSince] = useState(0);
+  useEffect(() => {
+    if (!since) return undefined;
+    const timer = setInterval(() => (Date.now() - since < LOOK_FOR ? refresh() : setSince(0)), LOOK_EVERY);
+    return () => clearInterval(timer);
+  }, [since, refresh]);
+  return () => setSince(Date.now());
+};
+
+/** The agent argues against the change and can raise a rule. It cannot answer one. */
+const AskAgent = ({ label, prompt, onAsk }) => {
+  const [error, setError] = useState('');
+  const ask = () => {
+    onAsk();
+    rovo.open({ ...AGENT, prompt }).catch((failure) => setError(failure.message));
+  };
   return (
     <>
-      <Button onClick={ask}>Ask how this could break a rule</Button>
+      <Button onClick={ask}>{label}</Button>
       {error && <Failure title="The agent could not be opened" message={error} />}
     </>
   );
@@ -33,8 +52,13 @@ const Edit = ({ part, before, after }) => (
   </Box>
 );
 
+const whyListed = ({ reasons, raised }) => {
+  if (reasons.length) return `Why it is here: ${reasons.join(', ')}.`;
+  return raised ? 'No word matched. The agent raised it after reading the issue.' : 'No longer matches this issue. Confirm that this is right.';
+};
+
 const RuleCard = ({ result, onDone }) => {
-  const { rule, status, reasons, answer, changed, edits = [], current, blocking } = result;
+  const { rule, status, raised, answer, changed, edits = [], current, blocking } = result;
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -61,12 +85,14 @@ const RuleCard = ({ result, onDone }) => {
           <Heading size="small">{rule.title}</Heading>
           <StatusLozenge status={status} />
           <Lozenge appearance={rule.severity === 'critical' ? 'removed' : 'default'}>{rule.severity}</Lozenge>
+          {raised && <Lozenge appearance="new">raised by agent</Lozenge>}
         </Inline>
         <Text>{rule.statement}</Text>
         <Text>
-          {reasons.length ? `Why it is here: ${reasons.join(', ')}.` : 'No longer matches this issue. Confirm that this is right.'}
+          {whyListed(result)}
           {rule.owner && rule.owner !== 'Unassigned' ? ` Owner: ${rule.owner}.` : ''}
         </Text>
+        {raised && <Text>What the agent found: {raised}</Text>}
         {status === 'voided' && <Text>Answer again. Changed since the last answer: {changed.join(', ')}.</Text>}
         {edits.map((edit) => <Edit key={edit.part} {...edit} />)}
         {answer && (
@@ -98,12 +124,17 @@ const RuleCard = ({ result, onDone }) => {
 };
 
 const Panel = () => {
-  const { loading, data, error, reload } = useLoad('panel.load');
+  const { loading, data, error, reload, refresh } = useLoad('panel.load');
+  const hasRovo = useRovo();
+  const watch = useWatch(refresh);
   if (loading) return <Spinner />;
   if (error) return <Failure title="Rules could not be checked" message={`${error} Treat this issue as not cleared.`} />;
 
   const { issueKey, results, ruleCount } = data;
   const open = results.filter((r) => r.blocking).length;
+  const question = open
+    ? { label: 'Ask how this could break a rule', prompt: `How could ${issueKey} break the rules that are still open?` }
+    : { label: 'Look for rules the words missed', prompt: `Read what ${issueKey} does. Which of our other rules could it break?` };
   return (
     <Stack space="space.200">
       {!ruleCount && (
@@ -114,7 +145,7 @@ const Panel = () => {
       {ruleCount > 0 && !results.length && (
         <Text>
           No rule matched this issue ({ruleCount} checked). Matching compares words, labels and components, not meaning, so it
-          can miss a risk. If a rule applies here, add one of its labels to the issue.
+          can miss a risk. {hasRovo ? 'The agent can read the issue for what it means.' : 'If a rule applies here, add one of its labels to the issue.'}
         </Text>
       )}
       {results.length > 0 && (
@@ -126,7 +157,7 @@ const Panel = () => {
         <RuleCard key={result.rule.id} result={result} onDone={reload} />
       ))}
       <Inline space="space.100" alignBlock="center" shouldWrap>
-        {open > 0 && <AskAgent issueKey={issueKey} />}
+        {hasRovo && (open > 0 || results.length < ruleCount) && <AskAgent {...question} onAsk={watch} />}
         <Button appearance="subtle" onClick={reload}>Check again</Button>
       </Inline>
     </Stack>
