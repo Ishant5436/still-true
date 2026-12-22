@@ -60,16 +60,18 @@ the assignee check under Still True rules, otherwise you cannot clear its rules 
 ### Connect an outside AI tool (optional)
 
 The app offers one read-only MCP tool, which returns the rules for an issue. Atlassian keeps
-outside access off until an administrator turns it on. These steps come from
-[Atlassian's guide](https://developer.atlassian.com/platform/forge/build-a-hello-world-rovo-mcp/)
-and have not been tried with this app yet.
+outside access off until an administrator turns it on. These steps follow
+[Atlassian's guide](https://developer.atlassian.com/platform/forge/build-a-hello-world-rovo-mcp/),
+and we tested them with this app from an outside MCP client on 22 December 2026.
 
 1. Rovo must be active on the site.
 2. In [Atlassian Administration](https://admin.atlassian.com/), open Apps, Sites, your site, then
-   **Connected apps**. Select Still True and turn on its tool under **Tools**.
+   **Connected apps**. Select Still True, open its details and press **Enable tools** under
+   **Tools**.
 3. In your MCP client, add an HTTP server with this address:
    `https://mcp.atlassian.com/forge/3f7d1626-fd8f-46f8-ad8e-a9a1c44e474c`
-4. Connect, sign in with your Atlassian account and choose the site.
+4. Connect, sign in with your Atlassian account and choose the site. The first time the tool runs,
+   Atlassian asks you on one more page to let Still True act for you. Accept, then ask again.
 5. Ask which rules an issue puts at risk, for example "Which Still True rules concern PAY-1?"
 
 ## Personal data
@@ -99,8 +101,7 @@ listed after its label is removed, the workflow
 check, the text before and after an edit, and the button that opens the agent. The
 assignee check, the erasure of a closed account, two people answering at once, the notice about
 hidden issues, the re-creation of deleted sample issues, edits made on the same screen as a
-move, and a late reply to an older release check have automated tests only. The MCP
-tool has not been tried from an MCP client yet.
+move, and a late reply to an older release check have automated tests only.
 
 The Atlassian CLI needs Node 24.22.1 or newer. Run it through `npx`, because a
 `forge` command from another toolchain may already be on the path.
